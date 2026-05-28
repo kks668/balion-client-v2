@@ -1,0 +1,303 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+local aimbotEnabled = true
+local espEnabled = true
+local fovCircleEnabled = true
+local aimLock = false
+local targetPlayer = nil
+
+-- Settings
+local settings = {
+    AimFOV = 120,
+    AimSmoothness = 0.5,
+    AimPart = "Head", -- Head, HumanoidRootPart, UpperTorso
+    TeamCheck = true,
+    WallCheck = true,
+    TriggerBot = false,
+    ESPBoxes = true,
+    ESPNames = true,
+    ESPHealth = true,
+    ESPTracers = true,
+    ESPColor = Color3.fromRGB(255, 0, 0),
+    FriendColor = Color3.fromRGB(0, 255, 0),
+    FOVColor = Color3.fromRGB(255, 255, 255),
+    FOVThickness = 2,
+    FOVTransparency = 0.7,
+}
+
+-- Create FOV Circle
+local fovCircle = Drawing.new("Circle")
+fovCircle.Thickness = settings.FOVThickness
+fovCircle.NumSides = 64
+fovCircle.Radius = settings.AimFOV
+fovCircle.Color = settings.FOVColor
+fovCircle.Transparency = settings.FOVTransparency
+fovCircle.Filled = false
+fovCircle.Visible = true
+
+-- ESP Table
+local espObjects = {}
+
+-- Create GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AdvancedCheatMenu"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 400, 0, 500)
+MainFrame.Position = UDim2.new(0.5, -200, 0.5, -250)
+MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+MainFrame.BorderSizePixel = 0
+MainFrame.Visible = false
+MainFrame.Parent = ScreenGui
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 40)
+Title.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+Title.Text = "Advanced Aimbot + ESP Menu"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextScaled = true
+Title.Parent = MainFrame
+
+-- Simple toggle function
+local function createToggle(parent, text, default, callback)
+    local toggleFrame = Instance.new("Frame")
+    toggleFrame.Size = UDim2.new(1, -20, 0, 40)
+    toggleFrame.BackgroundTransparency = 1
+    toggleFrame.Parent = parent
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.7, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = toggleFrame
+    
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(0.25, 0, 0.8, 0)
+    button.Position = UDim2.new(0.72, 0, 0.1, 0)
+    button.BackgroundColor3 = default and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(170, 0, 0)
+    button.Text = default and "ON" or "OFF"
+    button.TextColor3 = Color3.fromRGB(255, 255, 255)
+    button.Parent = toggleFrame
+    
+    button.MouseButton1Click:Connect(function()
+        default = not default
+        button.BackgroundColor3 = default and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(170, 0, 0)
+        button.Text = default and "ON" or "OFF"
+        callback(default)
+    end)
+    
+    return toggleFrame
+end
+
+-- Add toggles
+local content = Instance.new("ScrollingFrame")
+content.Size = UDim2.new(1, 0, 1, -50)
+content.Position = UDim2.new(0, 0, 0, 40)
+content.BackgroundTransparency = 1
+content.ScrollBarThickness = 6
+content.Parent = MainFrame
+
+createToggle(content, "Aimbot", aimbotEnabled, function(v) aimbotEnabled = v end)
+createToggle(content, "ESP", espEnabled, function(v) espEnabled = v end)
+createToggle(content, "FOV Circle", fovCircleEnabled, function(v) fovCircle.Visible = v end)
+createToggle(content, "Team Check", settings.TeamCheck, function(v) settings.TeamCheck = v end)
+createToggle(content, "Wall Check", settings.WallCheck, function(v) settings.WallCheck = v end)
+
+-- Simple sliders (using TextBox for values)
+local function createSetting(parent, text, default, min, max, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -20, 0, 50)
+    frame.BackgroundTransparency = 1
+    frame.Parent = parent
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.6, 0, 0.5, 0)
+    label.Text = text .. ": " .. default
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.BackgroundTransparency = 1
+    label.Parent = frame
+    
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(0.35, 0, 0.5, 0)
+    box.Position = UDim2.new(0.62, 0, 0.25, 0)
+    box.Text = tostring(default)
+    box.Parent = frame
+    
+    box.FocusLost:Connect(function()
+        local val = tonumber(box.Text)
+        if val then
+            val = math.clamp(val, min, max)
+            callback(val)
+            label.Text = text .. ": " .. val
+        end
+    end)
+end
+
+createSetting(content, "Aim FOV", settings.AimFOV, 10, 500, function(v) 
+    settings.AimFOV = v 
+    fovCircle.Radius = v 
+end)
+
+createSetting(content, "Smoothness", settings.AimSmoothness, 0.1, 1, function(v) settings.AimSmoothness = v end)
+
+-- Hotkeys
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    
+    if input.KeyCode == Enum.KeyCode.K then
+        MainFrame.Visible = not MainFrame.Visible
+    elseif input.KeyCode == Enum.KeyCode.F then
+        aimLock = not aimLock
+        if not aimLock then
+            targetPlayer = nil
+        end
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "Aim Lock",
+            Text = aimLock and "ENABLED (F)" or "DISABLED",
+            Duration = 1.5
+        })
+    end
+end)
+
+-- Get closest player in FOV
+local function getClosestPlayer()
+    local closest = nil
+    local shortestDist = settings.AimFOV
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            if settings.TeamCheck and player.Team == LocalPlayer.Team then continue end
+            
+            local root = player.Character:FindFirstChild(settings.AimPart)
+            if root then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                if onScreen then
+                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)).Magnitude
+                    
+                    if dist < shortestDist then
+                        if settings.WallCheck then
+                            local ray = Ray.new(Camera.CFrame.Position, (root.Position - Camera.CFrame.Position).unit * (root.Position - Camera.CFrame.Position).magnitude)
+                            local hit, _ = workspace:FindPartOnRayWithIgnoreList(ray, {LocalPlayer.Character})
+                            if hit and hit:IsDescendantOf(player.Character) then
+                                shortestDist = dist
+                                closest = player
+                            end
+                        else
+                            shortestDist = dist
+                            closest = player
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- Aimbot loop
+RunService.RenderStepped:Connect(function()
+    fovCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+    
+    if aimbotEnabled and (aimLock or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)) then
+        targetPlayer = getClosestPlayer()
+        
+        if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild(settings.AimPart) then
+            local targetPos = Camera:WorldToViewportPoint(targetPlayer.Character[settings.AimPart].Position)
+            local currentPos = Camera.CFrame
+            
+            local targetCFrame = CFrame.new(currentPos.Position, targetPlayer.Character[settings.AimPart].Position)
+            
+            Camera.CFrame = currentPos:Lerp(targetCFrame, settings.AimSmoothness)
+        end
+    end
+end)
+
+-- ESP Loop
+RunService.RenderStepped:Connect(function()
+    if not espEnabled then 
+        for _, obj in pairs(espObjects) do
+            for _, drawing in pairs(obj) do
+                drawing.Visible = false
+            end
+        end
+        return 
+    end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player == LocalPlayer or not player.Character then continue end
+        
+        local char = player.Character
+        local root = char:FindFirstChild("HumanoidRootPart")
+        local head = char:FindFirstChild("Head")
+        local humanoid = char:FindFirstChild("Humanoid")
+        
+        if not root or not head or not humanoid then continue end
+        
+        if not espObjects[player] then
+            espObjects[player] = {}
+        end
+        
+        local color = (settings.TeamCheck and player.Team == LocalPlayer.Team) and settings.FriendColor or settings.ESPColor
+        
+        -- Box
+        if settings.ESPBoxes then
+            if not espObjects[player].Box then
+                espObjects[player].Box = Drawing.new("Square")
+                espObjects[player].Box.Thickness = 2
+                espObjects[player].Box.Filled = false
+            end
+            local box = espObjects[player].Box
+            
+            local top, _ = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 2, 0))
+            local bottom, _ = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
+            
+            local height = (top.Y - bottom.Y)
+            local width = height * 0.6
+            
+            box.Size = Vector2.new(width, height)
+            box.Position = Vector2.new(top.X - width/2, top.Y)
+            box.Color = color
+            box.Visible = true
+        end
+        
+        -- Name
+        if settings.ESPNames and head then
+            if not espObjects[player].Name then
+                espObjects[player].Name = Drawing.new("Text")
+                espObjects[player].Name.Size = 16
+                espObjects[player].Name.Center = true
+                espObjects[player].Name.Outline = true
+            end
+            local name = espObjects[player].Name
+            local pos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 3, 0))
+            name.Text = player.Name .. " [" .. math.floor(humanoid.Health) .. "]"
+            name.Position = Vector2.new(pos.X, pos.Y - 20)
+            name.Color = color
+            name.Visible = true
+        end
+        
+        -- Tracer
+        if settings.ESPTracers then
+            if not espObjects[player].Tracer then
+                espObjects[player].Tracer = Drawing.new("Line")
+                espObjects[player].Tracer.Thickness = 2
+            end
+            local tracer = espObjects[player].Tracer
+            local bottom = Camera:WorldToViewportPoint(root.Position)
+            tracer.From = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y)
+            tracer.To = Vector2.new(bottom.X, bottom.Y)
+            tracer.Color = color
+            tracer.Visible = true
+        end
+    end
+end)
+
+print("Advanced Aimbot + ESP Loaded! Press K for menu, F to toggle aim lock.")
